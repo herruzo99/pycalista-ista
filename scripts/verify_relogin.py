@@ -25,7 +25,13 @@ async def run_relogin_test():
     async with PyCalistaIsta(email, password) as client:
         print("\n[1] Attempting initial login...")
         # Let's directly get KC HTML to see the doctype
-        from pycalista_ista.const import KC_AUTH_URL, KC_CLIENT_ID, KC_REDIRECT_URI, KC_STATE
+        from pycalista_ista.const import (
+            KC_AUTH_URL,
+            KC_CLIENT_ID,
+            KC_REDIRECT_URI,
+            KC_STATE,
+        )
+
         params = {
             "client_id": KC_CLIENT_ID,
             "response_type": "code",
@@ -35,17 +41,17 @@ async def run_relogin_test():
             "prompt": "login",
             "max_age": "0",
         }
-        res = await client._virtual_api._send_request("GET", KC_AUTH_URL, params=params, relogin=False)
+        res = await client._virtual_api._send_request(
+            "GET", KC_AUTH_URL, params=params, relogin=False
+        )
         html = await res.text()
         print("Keycloak doctype snippet:", html[:200])
-        
+
         await client.login()
         print("Initial login successful.")
 
         # 2. Simulate session expiry by clearing cookies
-        print(
-            "\n[2] Simulating session expiry by clearing ALL cookies..."
-        )
+        print("\n[2] Simulating session expiry by clearing ALL cookies...")
         client._virtual_api.session.cookie_jar.clear()
         print("All cookies cleared.")
 

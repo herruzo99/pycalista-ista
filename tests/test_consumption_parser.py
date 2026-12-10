@@ -151,9 +151,9 @@ def test_parse_skips_rows_without_serial():
 def test_decimal_comma_and_thousands_separator():
     """A Spanish-locale cell ('1.234,5') parses as 1234.5."""
     row = list(ROWS[0])
-    row[7] = "1.234,5"   # lectura anterior
-    row[8] = "1.240,5"   # lectura actual
-    row[9] = "6,0"       # consumo
+    row[7] = "1.234,5"  # lectura anterior
+    row[8] = "1.240,5"  # lectura actual
+    row[9] = "6,0"  # consumo
     parser = ConsumptionParser()
     readings = parser.parse(_make_xls(OLD_HEADERS, [tuple(row)]))
     assert len(readings) == 1
@@ -165,7 +165,7 @@ def test_decimal_comma_and_thousands_separator():
 def test_empty_numeric_cell_drops_the_row():
     """A blank or NaN reading is not a zero: the row is skipped."""
     row = list(ROWS[0])
-    row[8] = None        # lectura actual sin valor
+    row[8] = None  # lectura actual sin valor
     parser = ConsumptionParser()
     assert parser.parse(_make_xls(OLD_HEADERS, [tuple(row)])) == []
 
@@ -173,11 +173,14 @@ def test_empty_numeric_cell_drops_the_row():
 def test_empty_consumption_is_derived_from_the_readings():
     """An incidence row with both readings but no consumo is kept, not dropped."""
     row = list(ROWS[0])
-    row[9] = None        # consumo vacío
+    row[9] = None  # consumo vacío
     parser = ConsumptionParser()
     readings = parser.parse(_make_xls(OLD_HEADERS, [tuple(row)]))
     assert len(readings) == 1
-    assert readings[0].consumption == readings[0].current_reading - readings[0].previous_reading
+    assert (
+        readings[0].consumption
+        == readings[0].current_reading - readings[0].previous_reading
+    )
 
 
 def test_english_thousands_separator():

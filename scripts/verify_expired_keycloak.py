@@ -2,14 +2,16 @@ import asyncio
 import logging
 import os
 from datetime import date, timedelta
-from aiohttp import CookieJar
+
 import yarl
+from aiohttp import CookieJar
 
 from pycalista_ista import PyCalistaIsta
 from pycalista_ista.exception_classes import IstaConnectionError, IstaLoginError
 
 logging.basicConfig(level=logging.INFO)
 _LOGGER = logging.getLogger(__name__)
+
 
 async def run_test():
     email = os.environ.get("ISTA_EMAIL", "juanherruzo@gmail.com")
@@ -34,6 +36,7 @@ async def run_test():
             print(f"Success! Retrieved {len(devices)} devices after automatic relogin.")
         except Exception as e:
             print(f"Relogin test failed: {type(e).__name__}: {e}")
+
 
 if __name__ == "__main__":
     asyncio.run(run_test())
