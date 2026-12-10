@@ -3,7 +3,7 @@
 Audit date: 2026-11-24. Original audited revision: `a62c3fe`. Release history: 0.9.3 bugfix, 0.10.0 minor.
 This guide describes the audited code and the subsequent 0.10.0 implementation. The original audit was read-only; section 18 records the implemented changes.
 
-Read this guide before changing the package. Read `../ista-calista/AGENTS.md` before changing the Home Assistant consumer. The two repositories form one system but release independently.
+Read this guide before changing the package. Read `../ista-calista/AGENTS.md` before changing the Home Assistant consumer. The two repositories form one system and share the same version number, released in parity (see section 12).
 
 ## 1. Safety rules
 
@@ -331,6 +331,8 @@ Verified on 2026-11-24 at `a62c3fe`:
 The Nix shell omits openpyxl, even though XLSX is a supported runtime format. `import openpyxl` fails there. Add it before claiming XLSX test coverage. The shell currently provides Python 3.13.5 despite a Python 3.12 comment.
 
 CI runs Python 3.12, Black, isort, pytest/coverage, and Codecov. It does not run Ruff or test 3.13/3.14. Publishing runs on GitHub release creation, not tag push, and uses OIDC for TestPyPI then PyPI.
+
+**Version parity:** `pycalista-ista` and `ista-calista` ALWAYS share the same version number. No release of one repository is published without the other at the same number; the bump (patch or minor) is decided by the change of greatest scope across both and applied to both in the same window. The integration manifest requires `pycalista-ista~=<that version>` and its `flake.nix` pin points to it. Published versions keep their history, but the current version of both packages is always the same.
 
 Version sources are `pyproject.toml`, `pycalista_ista/__version.py`, and legacy `setup.py` reading the latter. They agree at 0.10.0. `pyproject.toml` wins during builds.
 
