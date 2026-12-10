@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.12.0] - 2026-12-10
+
+### Added
+- **Reading date on invoices**: `Invoice.reading_date` carries the "Fecha lectura" of both the invoice XLS and the HTML listing. `invoice_date` keeps the same value for backwards compatibility (the issue date appears only in the PDF, which this library does not parse), so existing consumers that sort and match by `invoice_date` keep working.
+
+### Fixed
+- **Optosonic heating meters recognised**: a device the portal reports only by its brand/model name ("Optosonic", issue #11) now maps to a heating device instead of being skipped.
+- **Parsers no longer block the event loop**: the billed-consumption parse, the linked-properties parse/verification, the invoice-listing parse and paging, and the export-link search now run in a thread (issue #11).
+- **Device unit preserved when merging**: devices created while merging chunk results or interpolating now keep the unit the portal reported.
+
 ## [0.11.0] - 2026-11-25
 
 ### Added

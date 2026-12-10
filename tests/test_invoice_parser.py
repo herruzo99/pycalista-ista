@@ -54,6 +54,9 @@ def test_parse_extracts_invoice_id_date_and_amount():
     assert len(invoices) == 1
     assert invoices[0].invoice_id == "ABC123"
     assert invoices[0].invoice_date.isoformat() == "2026-02-10"
+    # The listing column is 'Fecha lectura', so the same cell is the reading
+    # date. invoice_date keeps it as the legacy alias (issue #11).
+    assert invoices[0].reading_date.isoformat() == "2026-02-10"
     assert invoices[0].amount == pytest.approx(80.12)
     assert invoices[0].device_type == "Radio agua fría"
 

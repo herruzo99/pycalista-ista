@@ -730,3 +730,116 @@ async def test_get_invoice_xls_fallback_url(
 
     invoices = await ista_api_client.get_invoice_xls()
     assert len(invoices) == 1
+
+
+# ---------------------------------------------------------------------------
+# Issue #11: Optosonic unit through the merge, billed parse off the loop
+# ---------------------------------------------------------------------------
+
+
+async def test_merge_device_histories_preserves_unit(ista_api_client: VirtualApi):
+    """Merging/interpolation must not drop the portal unit (e.g. Optosonic kWh)."""
+    device = HeatingDevice("OPT001", "Kitchen", "kWh")
+    device.add_reading_value(100.0, datetime(2025, 1, 1))
+    device.add_reading_value(110.0, datetime(2025, 1, 2))
+
+    merged = ista_api_client.merge_device_histories([{"OPT001": device}])
+
+    assert isinstance(merged["OPT001"], HeatingDevice)
+    assert merged["OPT001"].unit == "kWh"
+
+
+def _make_billed_xls_bytes() -> bytes:
+    """Return minimal billed-consumption XLS bytes (old column names)."""
+    import xlwt
+
+    wb = xlwt.Workbook()
+    ws = wb.add_sheet("-")
+    headers = [
+        "nº serie",
+        "tipo equipo",
+        "ubicación",
+        "id lectura",
+        "fecha",
+        "incidencia",
+        "unidad medida",
+        "lectura anterior",
+        "lectura actual",
+        "consumo",
+    ]
+    row = (
+        "OPT001",
+        "Optosonic",
+        "(1-Cocina)",
+        900001,
+        "31/01/2026",
+        "",
+        "kWh",
+        100.0,
+        110.0,
+        10.0,
+    )
+    for col, header in enumerate(headers):
+        ws.write(0, col, header)
+    for col, value in enumerate(row):
+        ws.write(1, col, value)
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+class _FakeResponse:
+    """Minimal stand-in for an aiohttp response in _send_request sequences."""
+
+    def __init__(self, html_text: str = "", content: bytes = b"") -> None:
+        self._html = html_text
+        self._content = content
+
+    async def text(self) -> str:
+        return self._html
+
+    async def read(self) -> bytes:
+        return self._content
+
+
+async def test_get_billed_consumption_parses_off_event_loop(
+    ista_api_client: VirtualApi, monkeypatch: pytest.MonkeyPatch
+):
+    """The sync XLS parse (xlrd import) must not run on the event-loop thread.
+
+    Regression test for the HA 'Detected blocking call to import_module
+    (xlrd) inside the event loop' warning (issue #11).
+    """
+    import threading
+    from unittest.mock import AsyncMock
+
+    from pycalista_ista.consumption_parser import ConsumptionParser
+
+    loop_thread = threading.get_ident()
+    parse_threads: list[int] = []
+    original_parse = ConsumptionParser.parse
+
+    def recording_parse(self, io_file):
+        parse_threads.append(threading.get_ident())
+        return original_parse(self, io_file)
+
+    monkeypatch.setattr(ConsumptionParser, "parse", recording_parse)
+
+    export_html = (
+        '<a href="GesCon/GestionLecturas.do?d-999-e=1&6578706f7274=1">Excel</a>'
+    )
+    ista_api_client._send_request = AsyncMock(  # noqa: SLF001 - test double
+        side_effect=[
+            _FakeResponse(),  # preload GET
+            _FakeResponse(html_text=export_html),  # POST search
+            _FakeResponse(content=_make_billed_xls_bytes()),  # GET export
+        ]
+    )
+
+    readings = await ista_api_client.get_billed_consumption()
+
+    assert len(readings) == 1
+    assert readings[0].serial_number == "OPT001"
+    assert readings[0].device_type == "Optosonic"
+    assert readings[0].unit == "kWh"
+    assert parse_threads and parse_threads[0] != loop_thread

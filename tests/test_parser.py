@@ -201,6 +201,48 @@ def test_parser_empty_excel_returns_empty_dict():
     assert result == {}
 
 
+@pytest.mark.parametrize(
+    "type_string",
+    ["Optosonic", "optosonic", "  OPTOSONIC  ", "Radio Optosonic"],
+)
+def test_optosonic_is_a_heating_device(type_string):
+    """The portal may report a heating meter only as 'Optosonic' (issue #11)."""
+    parser = ExcelParser(BytesIO(b""), 2024)
+    device = parser._create_device(type_string, "OPT001", "Kitchen", "kWh")
+    assert isinstance(device, HeatingDevice)
+    assert device.unit == "kWh"
+
+
+def test_optosonic_row_is_parsed_with_its_unit():
+    """An Optosonic row is not skipped: heating device, kWh unit, readings kept."""
+    import io
+
+    import xlwt
+
+    wb = xlwt.Workbook()
+    ws = wb.add_sheet("Sheet1")
+    headers = ["Tipo", "Nº Serie", "Ubicación", "Unidad Medida", "01/01/25", "02/01/25"]
+    for col, header in enumerate(headers):
+        ws.write(0, col, header)
+    ws.write(1, 0, "Optosonic")
+    ws.write(1, 1, "OPT001")
+    ws.write(1, 2, "(1-Cocina)")
+    ws.write(1, 3, "kWh")
+    ws.write(1, 4, "100,5")
+    ws.write(1, 5, "110,5")
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+
+    devices = ExcelParser(buf, current_year=2025).get_devices_history()
+
+    assert list(devices) == ["OPT001"]
+    device = devices["OPT001"]
+    assert isinstance(device, HeatingDevice)
+    assert device.unit == "kWh"
+    assert [r.reading for r in device.history] == [100.5, 110.5]
+
+
 def test_parser_unknown_device_type_returns_none():
     """_create_device returns None for unrecognised type strings."""
     parser = ExcelParser(BytesIO(b""), 2024)
@@ -310,6 +352,9 @@ def test_invoice_xls_parser_basic():
     assert all(isinstance(inv, Invoice) for inv in invoices)
     assert invoices[0].invoice_id is None
     assert invoices[0].invoice_date == date(2026, 1, 31)
+    # The XLS column is 'Fecha lectura': the date is the reading date.
+    # invoice_date keeps it only as the legacy alias consumers match on.
+    assert invoices[0].reading_date == date(2026, 1, 31)
     assert invoices[0].amount == pytest.approx(80.12)
     assert invoices[0].device_type == "Radio Distribuidor de Costes de Calefacción"
     assert invoices[1].amount == pytest.approx(17.33)

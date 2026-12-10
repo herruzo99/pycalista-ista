@@ -185,20 +185,21 @@ class InvoiceParser:
         cells = [td.get_text(strip=True) for td in row.find_all("td")]
         _LOGGER.debug("Row cells for invoice_id=%s: %s", invoice_id, cells)
 
-        invoice_date: date | None = None
+        reading_date: date | None = None
         amount: float | None = None
         device_type: str | None = None
 
         # The listing page table has: date | device type label | amount | (actions)
+        # The date column is "Fecha lectura" (issue #11), not the issue date.
         # invoice_number and period are NOT present in the HTML — only in the PDF.
         for cell in cells:
             if not cell:
                 continue
 
-            # Date: "10/02/2026"
-            if invoice_date is None and _DATE_RE.match(cell):
+            # Reading date: "10/02/2026"
+            if reading_date is None and _DATE_RE.match(cell):
                 try:
-                    invoice_date = datetime.strptime(cell, "%d/%m/%Y").date()
+                    reading_date = datetime.strptime(cell, "%d/%m/%Y").date()
                 except ValueError:
                     _LOGGER.warning("Could not parse date cell: '%s'", cell)
                 continue
@@ -228,7 +229,10 @@ class InvoiceParser:
 
         return Invoice(
             invoice_id=invoice_id,
-            invoice_date=invoice_date,
+            # Legacy alias kept equal to reading_date, so XLS and HTML rows
+            # still match each other by invoice_date (see the Invoice model).
+            invoice_date=reading_date,
             amount=amount,
             device_type=device_type,
+            reading_date=reading_date,
         )

@@ -44,6 +44,9 @@ NORMALIZED_LOCATION_HEADER: Final[str] = "ubicacion"
 COLD_WATER_TYPE_ID: Final[str] = "radio agua fria"
 HOT_WATER_TYPE_ID: Final[str] = "radio agua caliente"
 HEATING_TYPE_ID: Final[str] = "distribuidor de costes de calefaccion"
+# The portal may report a heating meter only by its brand/model name
+# ("Optosonic", issue #11) instead of the heating description above.
+OPTOSONIC_TYPE_ID: Final[str] = "optosonic"
 
 
 class ExcelParser:
@@ -402,11 +405,13 @@ class ExcelParser:
             An instance of a Device subclass (HeatingDevice, HotWaterDevice,
             ColdWaterDevice) or None if the type is not recognized.
         """
-        if HEATING_TYPE_ID in normalized_device_type:
+        # Normalize here too, so direct callers need not pre-normalize.
+        normalized = unidecode(normalized_device_type.strip().lower())
+        if HEATING_TYPE_ID in normalized or OPTOSONIC_TYPE_ID in normalized:
             return HeatingDevice(serial_number, location, unit)
-        if HOT_WATER_TYPE_ID in normalized_device_type:
+        if HOT_WATER_TYPE_ID in normalized:
             return HotWaterDevice(serial_number, location, unit)
-        if COLD_WATER_TYPE_ID in normalized_device_type:
+        if COLD_WATER_TYPE_ID in normalized:
             return ColdWaterDevice(serial_number, location, unit)
 
         # Type not recognized

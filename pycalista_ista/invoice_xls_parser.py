@@ -31,7 +31,10 @@ class InvoiceXlsParser:
         """Parse the invoice history XLS and return a list of Invoice objects.
 
         The XLS export contains only date, device type and amount — no invoice ID.
-        Returned objects have invoice_id="" since that field is not present in the file.
+        Returned objects have invoice_id=None since that field is not present in
+        the file. The date column is "Fecha lectura", so it is stored in
+        ``reading_date`` and, for backwards compatibility, also in
+        ``invoice_date`` (see the ``Invoice`` model).
 
         Args:
             io_file: File-like object containing the XLS data.
@@ -79,9 +82,9 @@ class InvoiceXlsParser:
             if pd.isna(date_val):
                 return None
             if isinstance(date_val, str):
-                invoice_date = datetime.strptime(date_val.strip(), "%d/%m/%Y").date()
+                reading_date = datetime.strptime(date_val.strip(), "%d/%m/%Y").date()
             else:
-                invoice_date = pd.Timestamp(date_val).date()
+                reading_date = pd.Timestamp(date_val).date()
 
             amount_raw = row.get(_COL_AMOUNT, "")
             amount: float | None = None
@@ -97,9 +100,12 @@ class InvoiceXlsParser:
 
             return Invoice(
                 invoice_id=None,
-                invoice_date=invoice_date,
+                # Legacy alias kept equal to reading_date: consumers match
+                # and sort XLS rows against the HTML listing by invoice_date.
+                invoice_date=reading_date,
                 amount=amount,
                 device_type=device_type,
+                reading_date=reading_date,
             )
         except Exception as err:
             _LOGGER.warning("Skipping invoice XLS row due to error: %s", err)

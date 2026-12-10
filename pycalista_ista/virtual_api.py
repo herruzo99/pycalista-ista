@@ -101,7 +101,9 @@ def _value_hides_sensitive_pair(value: object) -> bool:
         return True
     for text in (value, unquote(value)):
         for key in SENSITIVE_KEYS:
-            if re.search(rf"(?:^|[^A-Za-z0-9_-]){re.escape(key)}\s*=", text, re.IGNORECASE):
+            if re.search(
+                rf"(?:^|[^A-Za-z0-9_-]){re.escape(key)}\s*=", text, re.IGNORECASE
+            ):
                 return True
     return False
 
@@ -801,7 +803,10 @@ class VirtualApi:
             IstaLoginError: If the session expired and relogin failed.
         """
         html = await self._fetch_radio_preload()
-        accounts = AccountParser().parse_accounts(html)
+        # AccountParser is stateless (locals only), so its synchronous
+        # BeautifulSoup parse can run in a thread instead of blocking
+        # the event loop (issue #11).
+        accounts = await asyncio.to_thread(AccountParser().parse_accounts, html)
         _LOGGER.info("Discovered %d linked properties.", len(accounts))
         return accounts
 
@@ -853,7 +858,10 @@ class VirtualApi:
 
         # 1. Read the linked properties from the read-only preload page.
         html = await self._fetch_radio_preload()
-        known_ids = {account.account_id for account in parser.parse_accounts(html)}
+        known_ids = {
+            account.account_id
+            for account in await asyncio.to_thread(parser.parse_accounts, html)
+        }
         if account_id not in known_ids:
             _LOGGER.error(
                 "Property selection refused: the requested account is not linked "
@@ -881,8 +889,8 @@ class VirtualApi:
         # option. That default is accepted only when the login has exactly
         # one property, so the library never guesses between homes.
         verify_html = await self._fetch_radio_preload()
-        verify_accounts = parser.parse_accounts(verify_html)
-        selected_id = parser.selected_account_id(verify_html)
+        verify_accounts = await asyncio.to_thread(parser.parse_accounts, verify_html)
+        selected_id = await asyncio.to_thread(parser.selected_account_id, verify_html)
         if selected_id is not None:
             if selected_id != account_id:
                 _LOGGER.error(
@@ -894,7 +902,9 @@ class VirtualApi:
                     "different property selected"
                 )
         else:
-            effective_id = parser.effective_account_id(verify_html)
+            effective_id = await asyncio.to_thread(
+                parser.effective_account_id, verify_html
+            )
             if len(verify_accounts) != 1 or effective_id != account_id:
                 _LOGGER.error(
                     "Property selection could not be verified: no selected option "
@@ -1252,7 +1262,9 @@ class VirtualApi:
                         serial_number,
                     )
                     merged_devices[serial_number] = device.__class__(
-                        serial_number=device.serial_number, location=device.location
+                        serial_number=device.serial_number,
+                        location=device.location,
+                        unit=device.unit,
                     )
 
                 existing_device = merged_devices[serial_number]
@@ -1316,7 +1328,9 @@ class VirtualApi:
             device.serial_number,
         )
         try:
-            fixed_device = device.__class__(device.serial_number, device.location)
+            fixed_device = device.__class__(
+                device.serial_number, device.location, device.unit
+            )
         except TypeError as e:
             raise ValueError(
                 f"Could not instantiate device class {device.__class__.__name__}"
@@ -1465,7 +1479,9 @@ class VirtualApi:
             visited.add(_normalize_page_url(current_url))
 
             try:
-                page_invoices = parser.parse(html)
+                # InvoiceParser is stateless; keep its synchronous
+                # BeautifulSoup parse off the event loop (issue #11).
+                page_invoices = await asyncio.to_thread(parser.parse, html)
             except IstaParserError:
                 _LOGGER.error("Failed to parse invoice list HTML.", exc_info=True)
                 raise
@@ -1477,7 +1493,7 @@ class VirtualApi:
                     seen_ids.add(invoice.invoice_id)
                 invoices.append(invoice)
 
-            next_url = parser.next_page_url(html, current_url)
+            next_url = await asyncio.to_thread(parser.next_page_url, html, current_url)
             if next_url is None:
                 break
             if _normalize_page_url(next_url) in visited:
@@ -1573,8 +1589,12 @@ class VirtualApi:
             _LOGGER.error("Failed to fetch invoice listing page: %s", err)
             raise
 
-        # 2. Find export link, fall back to known URL if not found
-        export_url = self._find_export_url(html, url_fragment="GestionFacturacion")
+        # 2. Find export link, fall back to known URL if not found.
+        # _find_export_url runs BeautifulSoup synchronously; it is a pure
+        # function of the HTML string, so run it in a thread (issue #11).
+        export_url = await asyncio.to_thread(
+            self._find_export_url, html, "GestionFacturacion"
+        )
         if export_url:
             _LOGGER.debug("Found invoice XLS export URL: %s", _redact_url(export_url))
         else:
@@ -1690,8 +1710,9 @@ class VirtualApi:
             _LOGGER.error("Failed to fetch billed consumption search results: %s", err)
             raise
 
-        # 3. Find the Excel export link in the HTML
-        export_url = self._find_export_url(html)
+        # 3. Find the Excel export link in the HTML (in a thread: pure
+        # function of the HTML string, see get_invoice_xls).
+        export_url = await asyncio.to_thread(self._find_export_url, html)
         if not export_url:
             raise IstaApiError(
                 "Could not find Excel export link in billed consumption page. "
@@ -1710,8 +1731,13 @@ class VirtualApi:
             raise
 
         try:
+            # ConsumptionParser.parse is synchronous pandas/xlrd work and
+            # imports xlrd lazily; running it on the event loop triggers
+            # HA's blocking-call detector (issue #11). The parser is
+            # stateless and the BytesIO is created per call, so a thread
+            # is safe; the HTTP session never crosses threads.
             parser = ConsumptionParser()
-            readings = parser.parse(io.BytesIO(xls_content))
+            readings = await asyncio.to_thread(parser.parse, io.BytesIO(xls_content))
         except IstaParserError:
             _LOGGER.error("Failed to parse billed consumption XLS.", exc_info=True)
             raise
